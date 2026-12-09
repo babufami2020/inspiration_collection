@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>靈感與技能收集庫</title>
+  <link rel="manifest" href="./manifest.json">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <style>
+    body { background-color: #F4F1EA; color: #3E4342; }
+    [x-cloak] { display: none !important; }
+  </style>
+</head>
+<body class="min-h-screen p-4 flex justify-center" x-data="collectorApp()" x-init="init()">
+
+  <div class="w-full max-w-lg space-y-5">
+    
+    <!-- 頂部卡片：輸入與分類 -->
+    <div class="bg-white rounded-2xl p-5 shadow-sm border border-[#E2DDD5]">
+      <div class="flex justify-between items-center mb-4">
+        <h1 class="text-lg font-bold text-[#5E6E6B] flex items-center gap-2">
+          <i data-lucide="sparkles" class="w-5 h-5 text-[#C89B7B]"></i>
+          靈感與技能入庫
+        </h1>
+        <button @click="showConfig = !showConfig" class="text-sm text-[#7C8B88] hover:text-[#3E4342] flex items-center gap-1 px-2 py-1 rounded-lg bg-[#F4F1EA]">
+          <i data-lucide="settings" class="w-4 h-4"></i> 設定
+        </button>
+      </div>
+
+      <!-- 連線與密鑰設定區 -->
+      <div x-show="showConfig" x-cloak class="bg-[#EFECE6] p-3.5 rounded-xl mb-4 space-y-2.5">
+        <input type="url" x-model="gasUrl" placeholder="貼上 GAS Web App 網址" class="w-full p-2.5 rounded-lg border border-[#D8D3C9] text-sm bg-white">
+        <input type="password" x-model="token" placeholder="輸入你的通關密鑰 (SECRET_TOKEN)" class="w-full p-2.5 rounded-lg border border-[#D8D3C9] text-sm bg-white">
+        <button @click="saveConfig()" class="w-full py-2 bg-[#7C8B88] text-white rounded-lg text-sm font-semibold">儲存並連線載入</button>
+      </div>
+
+      <!-- 動態功能分類選擇 -->
+      <div class="mb-3">
+        <div class="flex flex-wrap gap-2 mb-2">
+          <template x-for="cat in categories" :key="cat">
+            <button type="button" @click="form.category = cat"
+              :class="form.category === cat ? 'bg-[#7C8B88] text-white border-[#7C8B88]' : 'bg-[#FAF9F6] text-[#3E4342] border-[#E2DDD5]'"
+              class="px-3 py-1.5 rounded-xl text-sm font-medium border transition">
+              <span x-text="cat"></span>
+            </button>
+          </template>
+          <button type="button" @click="addingCat = !addingCat"
+            class="px-3 py-1.5 rounded-xl text-sm font-medium border border-dashed border-[#C89B7B] text-[#C89B7B] bg-[#FAF9F6]">
+            + 新增分類
+          </button>
+        </div>
+
+        <!-- 臨時建立新分類輸入框 -->
+        <div x-show="addingCat" x-cloak class="flex gap-2 mt-2">
+          <input type="text" x-model="newCatName" @keydown.enter.prevent="addCategory()" placeholder="輸入新功能分類（如：簡報素材）"
+            class="flex-1 px-3 py-1.5 rounded-lg border border-[#D8D3C9] text-sm bg-[#FAF9F6]">
+          <button type="button" @click="addCategory()" class="px-3 py-1.5 bg-[#C89B7B] text-white rounded-lg text-sm font-medium">加入</button>
+        </div>
+      </div>
+
+      <!-- 內容表單 -->
+      <div class="space-y-2.5">
+        <input type="url" x-model="form.url" placeholder="網址 URL（支援自動抓 GitHub 與網頁標題）"
+          class="w-full p-3 rounded-xl border border-[#E2DDD5] bg-[#FAF9F6] text-sm">
+        <input type="text" x-model="form.title" placeholder="標題（可留空，由系統自動抓取）"
+          class="w-full p-3 rounded-xl border border-[#E2DDD5] bg-[#FAF9F6] text-sm">
+        <textarea x-model="form.text" rows="3" placeholder="貼上 FB 內文或個人備註..."
+          class="w-full p-3 rounded-xl border border-[#E2DDD5] bg-[#FAF9F6] text-sm resize-y"></textarea>
+      </div>
+
+      <button @click="submitItem()" :disabled="submitting"
+        class="w-full mt-3 py-3.5 rounded-xl bg-[#C89B7B] hover:bg-[#B88A6A] disabled:opacity-60 text-white font-bold text-base shadow-sm transition">
+        <span x-text="submitting ? '⏳ 解析並寫入中...' : '一鍵存入資料庫'"></span>
+      </button>
+
+      <!-- 狀態提示 -->
+      <div x-show="statusMsg" x-cloak class="mt-2.5 text-center text-sm font-semibold" :class="statusColor" x-text="statusMsg"></div>
+    </div>
+
+    <!-- 下方區塊：最近收藏卡片庫 -->
+    <div class="space-y-3">
+      <div class="flex items-center justify-between gap-2">
+        <h2 class="text-base font-bold text-[#5E6E6B] flex items-center gap-1.5">
+          <i data-lucide="library" class="w-4 h-4"></i> 最近收藏
+          <span class="text-xs font-normal text-gray-500" x-text="`(${filteredItems.length})`"></span>
+        </h2>
+        <button @click="fetchItems()" class="text-xs text-[#7C8B88] flex items-center gap-1 hover:underline">
+          <i data-lucide="refresh-cw" class="w-3.5 h-3.5" :class="loading ? 'animate-spin' : ''"></i> 重新整理
+        </button>
+      </div>
+
+      <!-- 搜尋與分類過濾 -->
+      <div class="flex gap-2">
+        <input type="text" x-model="searchQuery" placeholder="搜尋標題、內文或網址..."
+          class="flex-1 px-3.5 py-2 rounded-xl border border-[#E2DDD5] bg-white text-sm">
+        <select x-model="filterCat" class="px-3 py-2 rounded-xl border border-[#E2DDD5] bg-white text-sm text-[#3E4342]">
+          <option value="全部">全部分類</option>
+          <template x-for="cat in categories" :key="cat">
+            <option :value="cat" x-text="cat"></option>
+          </template>
+        </select>
+      </div>
+
+      <!-- 載入中 / 空狀態 -->
+      <div x-show="loading" class="text-center py-6 text-sm text-gray-500">載入收藏庫中...</div>
+      <div x-show="!loading && filteredItems.length === 0" x-cloak class="text-center py-8 text-sm text-gray-400 bg-white rounded-2xl border border-[#E2DDD5]">
+        目前沒有符合條件的收藏
+      </div>
+
+      <!-- 卡片列表 -->
+      <div class="space-y-3">
+        <template x-for="item in filteredItems" :key="item.id">
+          <div class="bg-white rounded-2xl p-4 shadow-sm border border-[#E2DDD5] space-y-2">
+            <div class="flex justify-between items-start gap-2">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span class="px-2.5 py-0.5 rounded-lg text-xs font-semibold bg-[#E8ECEB] text-[#5E6E6B]" x-text="item.category"></span>
+                <span x-show="item.meta" class="px-2 py-0.5 rounded-lg text-xs bg-[#F5EBE0] text-[#9C6F4E]" x-text="item.meta"></span>
+                <span class="text-xs text-gray-400" x-text="item.time"></span>
+              </div>
+              <button @click="deleteItem(item.id)" title="刪除這筆" class="text-gray-400 hover:text-red-500 p-1">
+                <i data-lucide="trash-2" class="w-4 h-4"></i>
+              </button>
+            </div>
+
+            <a x-show="item.url" :href="item.url" target="_blank" rel="noopener"
+              class="block font-bold text-[#3E4342] hover:text-[#C89B7B] text-sm leading-snug break-words" x-text="item.title"></a>
+            <div x-show="!item.url" class="font-bold text-[#3E4342] text-sm leading-snug" x-text="item.title"></div>
+
+            <p x-show="item.text" class="text-xs text-gray-600 line-clamp-3 whitespace-pre-line break-words" x-text="item.text"></p>
+          </div>
+        </template>
+      </div>
+    </div>
+
+  </div>
+
+  <script>
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('./sw.js');
+    }
+
+    function collectorApp() {
+      const defaultCats = ['演講素材', 'AI 代理人', '教學工具', '待實作'];
+      return {
+        gasUrl: localStorage.getItem('pkm_gas_url') || '',
+        token: localStorage.getItem('pkm_token') || '',
+        showConfig: false,
+        categories: JSON.parse(localStorage.getItem('pkm_cats') || JSON.stringify(defaultCats)),
+        addingCat: false,
+        newCatName: '',
+        form: { category: '演講素材', title: '', url: '', text: '' },
+        submitting: false,
+        statusMsg: '',
+        statusColor: 'text-[#5C7A6B]',
+        items: [],
+        loading: false,
+        searchQuery: '',
+        filterCat: '全部',
+
+        init() {
+          if (!this.gasUrl || !this.token) {
+            this.showConfig = true;
+          } else {
+            this.fetchItems();
+          }
+
+          // 接收 Android 系統分享參數
+          const params = new URLSearchParams(window.location.search);
+          const sTitle = params.get('title') || '';
+          const sText = params.get('text') || '';
+          let sUrl = params.get('url') || '';
+          if (!sUrl && sText) {
+            const m = sText.match(/https?:\/\/[^\s]+/);
+            if (m) sUrl = m[0];
+          }
+          this.form.title = sTitle;
+          this.form.url = sUrl;
+          this.form.text = sText;
+          if (this.categories.length > 0) this.form.category = this.categories[0];
+
+          this.$nextTick(() => lucide.createIcons());
+        },
+
+        saveConfig() {
+          localStorage.setItem('pkm_gas_url', this.gasUrl.trim());
+          localStorage.setItem('pkm_token', this.token.trim());
+          this.showConfig = false;
+          this.setStatus('✅ 設定已儲存', 'text-[#5C7A6B]');
+          this.fetchItems();
+        },
+
+        addCategory() {
+          const name = this.newCatName.trim();
+          if (!name) return;
+          if (!this.categories.includes(name)) {
+            this.categories.push(name);
+            localStorage.setItem('pkm_cats', JSON.stringify(this.categories));
+          }
+          this.form.category = name;
+          this.newCatName = '';
+          this.addingCat = false;
+        },
+
+        setStatus(msg, color) {
+          this.statusMsg = msg;
+          this.statusColor = color;
+        },
+
+        async fetchItems() {
+          if (!this.gasUrl || !this.token) return;
+          this.loading = true;
+          try {
+            const res = await fetch(`${this.gasUrl}?token=${encodeURIComponent(this.token)}`);
+            const data = await res.json();
+            if (data.status === 'success') {
+              this.items = data.items || [];
+              // 合併試算表現有分類
+              const merged = Array.from(new Set([...this.categories, ...(data.categories || [])]));
+              this.categories = merged;
+              localStorage.setItem('pkm_cats', JSON.stringify(merged));
+            } else {
+              this.setStatus('⚠️ ' + data.message, 'text-red-600');
+            }
+          } catch (e) {
+            this.setStatus('❌ 無法讀取資料，請確認 GAS 網址與權限', 'text-red-600');
+          } finally {
+            this.loading = false;
+            this.$nextTick(() => lucide.createIcons());
+          }
+        },
+
+        async submitItem() {
+          if (!this.gasUrl || !this.token) {
+            this.showConfig = true;
+            return this.setStatus('⚠️ 請先填寫 GAS 網址與密鑰', 'text-red-600');
+          }
+          if (!this.form.url && !this.form.text && !this.form.title) {
+            return this.setStatus('⚠️ 請至少輸入網址或文字', 'text-red-600');
+          }
+
+          this.submitting = true;
+          this.setStatus('', '');
+          try {
+            const res = await fetch(this.gasUrl, {
+              method: 'POST',
+              body: JSON.stringify({ token: this.token, ...this.form })
+            });
+            const data = await res.json();
+            if (data.status === 'success') {
+              this.setStatus(`✅ 已收錄：${data.item.title}`, 'text-[#5C7A6B]');
+              this.items.unshift(data.item);
+              this.form.title = '';
+              this.form.url = '';
+              this.form.text = '';
+              this.$nextTick(() => lucide.createIcons());
+            } else if (data.status === 'duplicate') {
+              this.setStatus('ℹ️ ' + data.message, 'text-amber-600');
+            } else {
+              this.setStatus('❌ ' + data.message, 'text-red-600');
+            }
+          } catch (e) {
+            this.setStatus('❌ 連線失敗，請檢查網路或 GAS 設定', 'text-red-600');
+          } finally {
+            this.submitting = false;
+          }
+        },
+
+        async deleteItem(id) {
+          if (!confirm('確定要從試算表刪除這筆收藏嗎？')) return;
+          try {
+            const res = await fetch(this.gasUrl, {
+              method: 'POST',
+              body: JSON.stringify({ token: this.token, action: 'delete', id })
+            });
+            const data = await res.json();
+            if (data.status === 'success') {
+              this.items = this.items.filter(item => item.id !== id);
+            } else {
+              alert('刪除失敗：' + data.message);
+            }
+          } catch (e) {
+            alert('連線異常，無法刪除');
+          }
+        },
+
+        get filteredItems() {
+          const q = this.searchQuery.toLowerCase().trim();
+          return this.items.filter(item => {
+            const matchCat = this.filterCat === '全部' || item.category === this.filterCat;
+            const matchQ = !q ||
+              item.title.toLowerCase().includes(q) ||
+              item.text.toLowerCase().includes(q) ||
+              item.url.toLowerCase().includes(q);
+            return matchCat && matchQ;
+          });
+        }
+      };
+    }
+  </script>
+</body>
+</html>
