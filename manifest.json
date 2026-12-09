@@ -5,6 +5,14 @@
   "display": "standalone",
   "background_color": "#F4F1EA",
   "theme_color": "#7C8B88",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ],
   "share_target": {
     "action": "./index.html",
     "method": "GET",
